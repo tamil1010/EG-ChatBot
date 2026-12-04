@@ -2,6 +2,7 @@
 
 import inspect
 import logging
+import os
 import threading
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -19,6 +20,8 @@ def _get_ocr_engine(lang: str = "en", use_angle_cls: bool = True) -> Any:
             return _ocr_instances[key]
 
         try:
+            # Disable oneDNN/MKLDNN by default on Windows CPU to prevent Paddle 3.x PIR crashes
+            os.environ.setdefault("FLAGS_use_mkldnn", "0")
             from paddleocr import PaddleOCR
         except ImportError as exc:
             raise RuntimeError(
@@ -29,12 +32,15 @@ def _get_ocr_engine(lang: str = "en", use_angle_cls: bool = True) -> Any:
         params = sig.parameters
 
         if "use_textline_orientation" in params:
-            # PaddleOCR 3.x (PaddleX-backed)
+            # PaddleOCR 3.x (PaddleX-backed); keep higher det limit for wide CAD drawings
             engine = PaddleOCR(
                 lang=lang,
                 use_doc_orientation_classify=False,
                 use_doc_unwarping=False,
                 use_textline_orientation=use_angle_cls,
+                text_det_limit_side_len=1920,
+                text_det_limit_type="max",
+                enable_mkldnn=False,
             )
         else:
             # PaddleOCR 2.x
@@ -63,25 +69,55 @@ def _polygon_to_bbox(polygon: List[List[float]]) -> Dict[str, float]:
     }
 
 
+def _safe_seq(value: Any) -> list:
+    """Convert None, lists, or numpy arrays into a plain Python list safely."""
+    if value is None:
+        return []
+    if hasattr(value, "tolist"):
+        return value.tolist()
+    return list(value)
+
+
 def _extract_from_mapping(mapping: Any, parsed: List[Dict[str, Any]]) -> None:
     """Extract normalized OCR items from a PaddleOCR 3.x dict / OCRResult mapping."""
-    payload = mapping.get("res") if "res" in mapping and isinstance(mapping.get("res"), dict) else mapping
-    rec_texts = payload.get("rec_texts") or []
-    rec_scores = payload.get("rec_scores") or []
-    polys = payload.get("rec_polys")
-    if polys is None or len(polys) == 0:
-        polys = payload.get("dt_polys") or []
+    res_val = mapping.get("res") if hasattr(mapping, "get") else None
+    payload = res_val if isinstance(res_val, dict) else mapping
+
+    rec_texts = _safe_seq(payload.get("rec_texts"))
+    rec_scores = _safe_seq(payload.get("rec_scores"))
+    polys = _safe_seq(payload.get("rec_polys"))
+    if len(polys) == 0:
+        polys = _safe_seq(payload.get("dt_polys"))
+    rec_boxes = _safe_seq(payload.get("rec_boxes"))
 
     for idx, text in enumerate(rec_texts):
         cleaned = str(text).strip()
         if not cleaned:
             continue
         conf = float(rec_scores[idx]) if idx < len(rec_scores) else 0.0
-        poly_raw = polys[idx] if idx < len(polys) else []
-        polygon = [[float(p[0]), float(p[1])] for p in poly_raw]
-        if len(polygon) < 2:
+
+        polygon: List[List[float]] = []
+        if idx < len(polys) and polys[idx] is not None:
+            poly_raw = _safe_seq(polys[idx])
+            polygon = [[float(p[0]), float(p[1])] for p in poly_raw]
+
+        if len(polygon) >= 2:
+            bbox = _polygon_to_bbox(polygon)
+        elif idx < len(rec_boxes) and rec_boxes[idx] is not None:
+            box_raw = _safe_seq(rec_boxes[idx])
+            if len(box_raw) < 4:
+                continue
+            x1, y1, x2, y2 = (
+                float(box_raw[0]),
+                float(box_raw[1]),
+                float(box_raw[2]),
+                float(box_raw[3]),
+            )
+            bbox = {"bbox_x1": x1, "bbox_y1": y1, "bbox_x2": x2, "bbox_y2": y2}
+            polygon = [[x1, y1], [x2, y1], [x2, y2], [x1, y2]]
+        else:
             continue
-        bbox = _polygon_to_bbox(polygon)
+
         parsed.append(
             {
                 "text": cleaned,
@@ -175,7 +211,7 @@ def extract_text_from_image(
     try:
         results = _run_engine(engine, image_path, use_angle_cls=use_angle_cls)
     except Exception as exc:
-        logger.warning("PaddleOCR failed on %s: %s", image_path, exc)
+        logger.exception("PaddleOCR failed on %s: %s", image_path, exc)
         results = []
 
     if not results and fallback_image_path:
@@ -187,7 +223,7 @@ def extract_text_from_image(
         try:
             results = _run_engine(engine, fallback_image_path, use_angle_cls=use_angle_cls)
         except Exception as exc:
-            logger.warning("PaddleOCR fallback failed on %s: %s", fallback_image_path, exc)
+            logger.exception("PaddleOCR fallback failed on %s: %s", fallback_image_path, exc)
             results = []
 
     logger.info("PaddleOCR extracted %d text items from %s", len(results), image_path)

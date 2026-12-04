@@ -231,6 +231,22 @@ class SupabaseService:
             logger.exception("Database error fetching page %s/%s: %s", document_id, page_number, exc)
             raise StorageServiceError(f"Database error fetching page: {exc}") from exc
 
+    def list_pages(self, document_id: str) -> List[Dict[str, Any]]:
+        """Fetch all page records for a document ordered by page number."""
+        client = self._get_client()
+        try:
+            response = (
+                client.table("pages")
+                .select("*")
+                .eq("document_id", document_id)
+                .order("page_number", desc=False)
+                .execute()
+            )
+            return response.data or []
+        except Exception as exc:
+            logger.exception("Database error listing pages for %s: %s", document_id, exc)
+            raise StorageServiceError(f"Database error listing pages: {exc}") from exc
+
     def upsert_pages(
         self,
         document_id: str,
@@ -264,6 +280,40 @@ class SupabaseService:
         except Exception as exc:
             logger.exception("Database error saving OCR texts for %s: %s", document_id, exc)
             raise StorageServiceError(f"Database error saving OCR texts: {exc}") from exc
+
+    def replace_detections(
+        self,
+        document_id: str,
+        records: List[Dict[str, Any]],
+    ) -> List[Dict[str, Any]]:
+        """Replace stored YOLO detection records for a document."""
+        client = self._get_client()
+        try:
+            client.table("detections").delete().eq("document_id", document_id).execute()
+            if not records:
+                return []
+            response = client.table("detections").insert(records).execute()
+            return response.data or []
+        except Exception as exc:
+            logger.exception("Database error saving detections for %s: %s", document_id, exc)
+            raise StorageServiceError(f"Database error saving detections: {exc}") from exc
+
+    def replace_associations(
+        self,
+        document_id: str,
+        records: List[Dict[str, Any]],
+    ) -> List[Dict[str, Any]]:
+        """Replace stored detection-to-OCR association records for a document."""
+        client = self._get_client()
+        try:
+            client.table("associations").delete().eq("document_id", document_id).execute()
+            if not records:
+                return []
+            response = client.table("associations").insert(records).execute()
+            return response.data or []
+        except Exception as exc:
+            logger.exception("Database error saving associations for %s: %s", document_id, exc)
+            raise StorageServiceError(f"Database error saving associations: {exc}") from exc
 
     def get_extraction(self, document_id: str) -> Dict[str, List[Dict[str, Any]]]:
         """Fetch stored detections, OCR texts, and associations for a document."""
@@ -314,6 +364,20 @@ class SupabaseService:
         except Exception as exc:
             logger.exception("Database error fetching messages for %s: %s", document_id, exc)
             raise StorageServiceError(f"Database error fetching messages: {exc}") from exc
+
+    def create_chat_message(self, record: Dict[str, Any]) -> Dict[str, Any]:
+        """Persist a chat message (user or assistant) to public.chat_messages."""
+        client = self._get_client()
+        try:
+            response = client.table("chat_messages").insert(record).execute()
+            if not response.data:
+                raise StorageServiceError("Insert into chat_messages returned no data.")
+            return response.data[0]
+        except StorageServiceError:
+            raise
+        except Exception as exc:
+            logger.exception("Database error saving chat message: %s", exc)
+            raise StorageServiceError(f"Database error saving chat message: {exc}") from exc
 
 
 def get_supabase_service() -> SupabaseService:

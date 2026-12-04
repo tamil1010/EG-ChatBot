@@ -49,12 +49,20 @@ class Settings(BaseSettings):
 
     # Phase 4: YOLO Object Detection
     yolo_weights_path: str = Field(
-        default="backend/weights/yolov8n.pt",
+        default="backend/weights/best.pt",
         alias="YOLO_WEIGHTS_PATH",
+    )
+    yolo_fallback_weights: str = Field(
+        default="yolov8n.pt",
+        alias="YOLO_FALLBACK_WEIGHTS",
     )
     yolo_confidence_threshold: float = Field(
         default=0.25,
         alias="YOLO_CONFIDENCE_THRESHOLD",
+    )
+    yolo_iou_threshold: float = Field(
+        default=0.45,
+        alias="YOLO_IOU_THRESHOLD",
     )
 
     # Phase 5: Vision Language Model
@@ -81,6 +89,14 @@ class Settings(BaseSettings):
     def resolved_processed_dir(self) -> Path:
         """Absolute path for locally cached processed page images."""
         path = Path(self.processed_data_dir)
+        if not path.is_absolute():
+            path = REPO_ROOT / path
+        return path
+
+    @property
+    def resolved_yolo_weights_path(self) -> Path:
+        """Resolve configured YOLO weights path relative to repository root."""
+        path = Path(self.yolo_weights_path)
         if not path.is_absolute():
             path = REPO_ROOT / path
         return path

@@ -127,3 +127,31 @@ export async function reprocessDocument(documentId) {
   return JSON.parse(text);
 }
 
+export async function getDocumentMessages(documentId) {
+  const response = await fetch(
+    `${API_BASE_URL}/api/documents/${documentId}/messages`
+  );
+  const text = await response.text();
+  if (!response.ok) {
+    throw new Error(parseErrorMessage(text, "Failed to load chat history."));
+  }
+  return JSON.parse(text);
+}
+
+export async function sendChatQuestion(documentId, question, pageNumber = null) {
+  const body = { document_id: documentId, question };
+  if (pageNumber !== null) {
+    body.page_number = pageNumber;
+  }
+  const response = await fetch(`${API_BASE_URL}/api/chat`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  const text = await response.text();
+  if (!response.ok) {
+    throw new Error(parseErrorMessage(text, "Failed to get an answer."));
+  }
+  return JSON.parse(text);
+}
+

@@ -2,10 +2,12 @@
 
 import logging
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from app.config import Settings, get_settings
 from app.schemas import DocumentStatus
+from app.services.association import associate_detections_with_ocr
+from app.services.detector import get_detector
 from app.services.ocr import extract_text_from_image
 from app.services.pdf import render_document_pages
 from app.services.preprocess import preprocess_page_image
@@ -23,9 +25,10 @@ def process_uploaded_document(
 ) -> None:
     """
     Run background processing for an uploaded drawing:
-      Phase 2: PDF-to-image conversion (PyMuPDF) & OpenCV preprocessing
-      Phase 3: PaddleOCR text extraction & PostgreSQL storage
-      (Phase 4 will add YOLO component detection and label association.)
+      - PDF-to-image conversion (PyMuPDF) & OpenCV preprocessing
+      - YOLO component detection (pluggable weights)
+      - PaddleOCR text extraction
+      - Bounding-box label association & PostgreSQL storage
     """
     cfg = settings or get_settings()
     logger.info("Background processing started for document %s", document_id)
@@ -38,7 +41,7 @@ def process_uploaded_document(
             file_type = doc["file_type"]
             file_bytes = storage_service.download_original_file(doc["storage_path"])
 
-        # Step 1 (Phase 2): Convert PDF pages or normalize image
+        # Step 1: Convert PDF pages or normalize image
         storage_service.update_document(
             document_id,
             {
@@ -59,7 +62,7 @@ def process_uploaded_document(
             dpi=200,
         )
 
-        # Step 2 (Phase 2): OpenCV preprocessing per page
+        # Step 2: OpenCV preprocessing per page
         storage_service.update_document(
             document_id,
             {
@@ -100,13 +103,64 @@ def process_uploaded_document(
             {"page_count": len(saved_pages)},
         )
 
-        # Step 3 (Phase 3): PaddleOCR text extraction per page
+        # Step 3: Pluggable YOLO component detection per page
+        storage_service.update_document(
+            document_id,
+            {
+                "status": DocumentStatus.DETECTING.value,
+                "status_message": (
+                    f"Detecting components with YOLO across {len(saved_pages)} page(s)..."
+                ),
+            },
+        )
+
+        detector = get_detector(
+            weights_path=str(cfg.resolved_yolo_weights_path),
+            fallback_weights=cfg.yolo_fallback_weights,
+        )
+        detection_records: List[Dict[str, Any]] = []
+        page_dimensions: Dict[int, Tuple[int, int]] = {}
+
+        for saved_page in saved_pages:
+            page_num = saved_page["page_number"]
+            page_id = saved_page["id"]
+            if saved_page.get("width") and saved_page.get("height"):
+                page_dimensions[page_num] = (
+                    int(saved_page["width"]),
+                    int(saved_page["height"]),
+                )
+
+            det_input = saved_page.get("raw_image_path") or saved_page["preprocessed_image_path"]
+            detected = detector.detect(
+                image_path=det_input,
+                conf_threshold=cfg.yolo_confidence_threshold,
+                iou_threshold=cfg.yolo_iou_threshold,
+            )
+            for item in detected:
+                detection_records.append(
+                    {
+                        "document_id": document_id,
+                        "page_id": page_id,
+                        "page_number": page_num,
+                        "label": item["label"],
+                        "confidence": item["confidence"],
+                        "bbox_x1": item["bbox_x1"],
+                        "bbox_y1": item["bbox_y1"],
+                        "bbox_x2": item["bbox_x2"],
+                        "bbox_y2": item["bbox_y2"],
+                        "model_name": item.get("model_name"),
+                    }
+                )
+
+        saved_detections = storage_service.replace_detections(document_id, detection_records)
+
+        # Step 4: PaddleOCR text extraction per page
         storage_service.update_document(
             document_id,
             {
                 "status": DocumentStatus.READING_TEXT.value,
                 "status_message": (
-                    f"Running PaddleOCR text extraction across {len(saved_pages)} page(s)..."
+                    f"Extracting text with PaddleOCR across {len(saved_pages)} page(s)..."
                 ),
             },
         )
@@ -140,34 +194,56 @@ def process_uploaded_document(
                     }
                 )
 
-        storage_service.replace_ocr_texts(document_id, ocr_records)
+        saved_ocr_texts = storage_service.replace_ocr_texts(document_id, ocr_records)
+
+        # Step 5: Link each detected component to its nearest OCR label
+        storage_service.update_document(
+            document_id,
+            {
+                "status": DocumentStatus.ASSOCIATING.value,
+                "status_message": "Linking detected components to nearest OCR labels...",
+            },
+        )
+        association_records = associate_detections_with_ocr(
+            detections=saved_detections,
+            ocr_texts=saved_ocr_texts,
+            page_dimensions=page_dimensions,
+        )
+        saved_associations = storage_service.replace_associations(
+            document_id, association_records
+        )
 
         quality_note = (
-            f" Warning: low image sharpness on page(s) {low_quality_pages}."
+            f" Warning: low sharpness on page(s) {low_quality_pages}."
             if low_quality_pages
             else ""
         )
+        det_note = f"Detected {len(saved_detections)} component(s) ({detector.model_name})"
         ocr_note = (
-            f"Extracted {len(ocr_records)} text snippet(s)"
-            if ocr_records
-            else "No readable text detected by PaddleOCR"
+            f"extracted {len(saved_ocr_texts)} text snippet(s)"
+            if saved_ocr_texts
+            else "no readable text detected"
         )
+        assoc_note = f"linked {len(saved_associations)} label(s)"
+
         storage_service.update_document(
             document_id,
             {
                 "status": DocumentStatus.READY.value,
                 "page_count": len(saved_pages),
                 "status_message": (
-                    f"Processed {len(saved_pages)} page(s). {ocr_note}.{quality_note} "
-                    "(YOLO detection & VLM Q&A will be added in Phases 4-5.)"
+                    f"Processed {len(saved_pages)} page(s). {det_note}, {ocr_note}, {assoc_note}."
+                    f"{quality_note} Ready for questions."
                 ),
             },
         )
         logger.info(
-            "Phase 2-3 pipeline completed for document %s (%d pages, %d OCR items)",
+            "Pipeline completed for document %s (%d pages, %d detections, %d OCR items, %d associations)",
             document_id,
             len(saved_pages),
-            len(ocr_records),
+            len(saved_detections),
+            len(saved_ocr_texts),
+            len(saved_associations),
         )
     except Exception as exc:
         logger.exception("Background processing failed for document %s: %s", document_id, exc)

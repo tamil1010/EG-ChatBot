@@ -1,129 +1,123 @@
-const API_BASE_URL =
-  import.meta.env.VITE_API_BASE_URL?.replace(/\/$/, "") || "http://localhost:8000";
+export const API_ENDPOINTS = {
+  HEALTH: "/api/health",
+  DOCUMENTS: "/api/documents",
+  DOCUMENT: (id) => `/api/documents/${encodeURIComponent(id)}`,
+  STATUS: (id) => `/api/documents/${encodeURIComponent(id)}/status`,
+  PAGE: (id, pageNumber) =>
+    `/api/documents/${encodeURIComponent(id)}/pages/${encodeURIComponent(pageNumber)}`,
+  EXTRACTION: (id) => `/api/documents/${encodeURIComponent(id)}/extraction`,
+  MESSAGES: (id) => `/api/documents/${encodeURIComponent(id)}/messages`,
+  CHAT: "/api/chat",
+};
 
-function parseErrorMessage(rawText, fallback) {
-  try {
-    const parsed = JSON.parse(rawText);
-    if (typeof parsed?.detail === "string") {
-      return parsed.detail;
+export class ApiError extends Error {
+  constructor(message, status, detail = null) {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+    this.detail = detail ?? message;
+  }
+}
+
+function extractDetail(payload, fallback) {
+  if (!payload || typeof payload !== "object") {
+    return fallback;
+  }
+  if (typeof payload.detail === "string" && payload.detail.trim()) {
+    return payload.detail;
+  }
+  if (Array.isArray(payload.detail) && payload.detail.length > 0) {
+    const first = payload.detail[0];
+    if (typeof first?.msg === "string") {
+      return first.msg;
     }
-    if (Array.isArray(parsed?.detail) && parsed.detail[0]?.msg) {
-      return parsed.detail[0].msg;
-    }
-  } catch {
-    // Ignore non-JSON bodies
+  }
+  if (typeof payload.message === "string" && payload.message.trim()) {
+    return payload.message;
   }
   return fallback;
 }
 
-export async function getHealth() {
-  const response = await fetch(`${API_BASE_URL}/api/health`);
-  if (!response.ok) {
-    throw new Error("Backend health check failed");
+async function request(url, options = {}) {
+  let response;
+  try {
+    response = await fetch(url, options);
+  } catch (err) {
+    if (err?.name === "AbortError") {
+      throw err;
+    }
+    throw new ApiError(
+      "Could not reach the backend server. Ensure FastAPI is running.",
+      0
+    );
   }
-  return response.json();
+
+  const rawText = await response.text();
+  let parsed = null;
+  if (rawText) {
+    try {
+      parsed = JSON.parse(rawText);
+    } catch {
+      parsed = null;
+    }
+  }
+
+  if (!response.ok) {
+    const fallback = `Request failed (${response.status} ${response.statusText || ""})`.trim();
+    const detail = extractDetail(parsed, rawText || fallback);
+    throw new ApiError(`${detail} (HTTP ${response.status})`, response.status, detail);
+  }
+
+  return parsed;
 }
 
-export function uploadDocument(file, onProgress) {
-  return new Promise((resolve, reject) => {
-    const xhr = new XMLHttpRequest();
-    xhr.open("POST", `${API_BASE_URL}/api/documents`);
+export function health(options = {}) {
+  return request(API_ENDPOINTS.HEALTH, options);
+}
 
-    xhr.upload.onprogress = (event) => {
-      if (event.lengthComputable && typeof onProgress === "function") {
-        const pct = Math.round((event.loaded / event.total) * 100);
-        onProgress(pct);
-      }
-    };
-
-    xhr.onload = () => {
-      if (xhr.status >= 200 && xhr.status < 300) {
-        try {
-          resolve(JSON.parse(xhr.responseText));
-        } catch {
-          reject(new Error("Invalid JSON response from server."));
-        }
-      } else {
-        reject(
-          new Error(
-            parseErrorMessage(
-              xhr.responseText,
-              `Upload failed with status ${xhr.status}.`
-            )
-          )
-        );
-      }
-    };
-
-    xhr.onerror = () => {
-      reject(
-        new Error(
-          "Could not reach the FastAPI backend. Ensure it is running on port 8000."
-        )
-      );
-    };
-
-    const formData = new FormData();
-    formData.append("file", file);
-    xhr.send(formData);
+export function uploadDocument(file, options = {}) {
+  const formData = new FormData();
+  formData.append("file", file);
+  return request(API_ENDPOINTS.DOCUMENTS, {
+    method: "POST",
+    body: formData,
+    signal: options.signal,
   });
 }
 
-export async function getDocumentStatus(documentId) {
-  const response = await fetch(`${API_BASE_URL}/api/documents/${documentId}/status`);
-  const text = await response.text();
-  if (!response.ok) {
-    throw new Error(parseErrorMessage(text, "Failed to fetch document status."));
+export function listDocuments(options = {}) {
+  return request(API_ENDPOINTS.DOCUMENTS, options);
+}
+
+export function getDocument(id, options = {}) {
+  return request(API_ENDPOINTS.DOCUMENT(id), options);
+}
+
+export function getStatus(id, options = {}) {
+  return request(API_ENDPOINTS.STATUS(id), options);
+}
+
+export function getPage(id, pageNumber, options = {}) {
+  return request(API_ENDPOINTS.PAGE(id, pageNumber), options);
+}
+
+export function getExtraction(id, options = {}) {
+  return request(API_ENDPOINTS.EXTRACTION(id), options);
+}
+
+export function getMessages(id, options = {}) {
+  return request(API_ENDPOINTS.MESSAGES(id), options);
+}
+
+export function sendQuestion({ document_id, question, page_number }, options = {}) {
+  const payload = { document_id, question };
+  if (page_number !== null && page_number !== undefined) {
+    payload.page_number = page_number;
   }
-  return JSON.parse(text);
+  return request(API_ENDPOINTS.CHAT, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+    signal: options.signal,
+  });
 }
-
-export async function listDocuments() {
-  const response = await fetch(`${API_BASE_URL}/api/documents`);
-  const text = await response.text();
-  if (!response.ok) {
-    throw new Error(parseErrorMessage(text, "Failed to load documents."));
-  }
-  return JSON.parse(text);
-}
-
-export async function getDocumentPage(documentId, pageNumber) {
-  const response = await fetch(
-    `${API_BASE_URL}/api/documents/${documentId}/pages/${pageNumber}`
-  );
-  const text = await response.text();
-  if (!response.ok) {
-    throw new Error(parseErrorMessage(text, "Failed to load page metadata."));
-  }
-  return JSON.parse(text);
-}
-
-export function getPageImageUrl(documentId, pageNumber, variant = "raw") {
-  return `${API_BASE_URL}/api/documents/${documentId}/pages/${pageNumber}/image?variant=${encodeURIComponent(
-    variant
-  )}`;
-}
-
-export async function getDocumentExtraction(documentId) {
-  const response = await fetch(
-    `${API_BASE_URL}/api/documents/${documentId}/extraction`
-  );
-  const text = await response.text();
-  if (!response.ok) {
-    throw new Error(parseErrorMessage(text, "Failed to load extraction results."));
-  }
-  return JSON.parse(text);
-}
-
-export async function reprocessDocument(documentId) {
-  const response = await fetch(
-    `${API_BASE_URL}/api/documents/${documentId}/reprocess`,
-    { method: "POST" }
-  );
-  const text = await response.text();
-  if (!response.ok) {
-    throw new Error(parseErrorMessage(text, "Failed to start reprocessing."));
-  }
-  return JSON.parse(text);
-}
-

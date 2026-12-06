@@ -44,12 +44,12 @@ def create_app() -> FastAPI:
     async def health_check() -> HealthResponse:
         return HealthResponse(
             status="ok",
-            phase=3,
+            phase=6,
             supabase_configured=settings.is_supabase_configured,
         )
 
     logger.info(
-        "Engineering Drawing Chatbot API initialized (Phase 3, supabase_configured=%s)",
+        "Engineering Drawing Chatbot API initialized (Phase 6, supabase_configured=%s)",
         settings.is_supabase_configured,
     )
     return app

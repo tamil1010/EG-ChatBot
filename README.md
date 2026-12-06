@@ -73,11 +73,24 @@ Verify the API is running:
 - Or check `GET http://localhost:8000/api/health`
 
 ### 3. Frontend Setup (React + Vite + Tailwind CSS)
-Requires **Node.js 18+** and `npm`:
+Uses only `react`, `react-dom`, and `lucide-react` (plus Vite and Tailwind CSS for tooling). Requires **Node.js 18+** and `npm`:
 ```bash
 cd frontend
 npm install
 npm run dev
 ```
-Open `http://localhost:5173`.
+Open `http://localhost:5173`. Vite proxies `/api/*` requests to `http://localhost:8000` (configured in `frontend/vite.config.js`).
+
+#### Expected Backend Endpoints
+| Method & Path | Purpose |
+| --- | --- |
+| `GET /api/health` | Backend health check |
+| `POST /api/documents` | Upload PDF/JPG/PNG (`multipart/form-data`, field `file`) |
+| `GET /api/documents` | List uploaded drawings (newest first) |
+| `GET /api/documents/{id}` | Single document metadata & status |
+| `GET /api/documents/{id}/status` | Processing status polling (`uploading` → `ready`/`failed`) |
+| `GET /api/documents/{id}/pages/{pageNumber}` | Page image URL and natural dimensions (`width`, `height`) |
+| `GET /api/documents/{id}/extraction` | Stored YOLO detections, PaddleOCR texts, and associations |
+| `GET /api/documents/{id}/messages` | Persisted chat history for a document |
+| `POST /api/chat` | Ask a question (`{ document_id, question, page_number }`) |
 

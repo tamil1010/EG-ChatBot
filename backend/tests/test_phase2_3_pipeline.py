@@ -34,14 +34,16 @@ def test_parse_paddle_v2_and_empty_results():
 
 
 def test_parse_paddle_v3_format():
+    import numpy as np
+
     v3_sample = [
         {
             "rec_texts": ["V-12", "Ø150"],
-            "rec_scores": [0.94, 0.89],
-            "rec_polys": [
+            "rec_scores": np.array([0.94, 0.89]),
+            "rec_polys": np.array([
                 [[5, 5], [45, 5], [45, 25], [5, 25]],
                 [[50, 60], [120, 60], [120, 80], [50, 80]],
-            ],
+            ]),
         }
     ]
     parsed = _parse_paddle_output(v3_sample)
@@ -97,6 +99,17 @@ def test_pipeline_end_to_end_with_mocked_engines(tmp_path, monkeypatch):
             "blur_score": 120.0,
             "is_low_quality": False,
         },
+    )
+    class _NoopDetector:
+        model_name = "noop.pt"
+
+        def detect(self, image_path, conf_threshold=0.25, iou_threshold=0.45):
+            return []
+
+    monkeypatch.setattr(
+        pipeline,
+        "get_detector",
+        lambda weights_path, fallback_weights="yolov8n.pt": _NoopDetector(),
     )
     monkeypatch.setattr(
         pipeline,

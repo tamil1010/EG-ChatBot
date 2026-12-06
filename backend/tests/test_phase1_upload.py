@@ -88,6 +88,12 @@ class InMemorySupabaseService:
             None,
         )
 
+    def list_pages(self, document_id: str) -> List[Dict[str, Any]]:
+        return sorted(
+            getattr(self, "pages", {}).get(document_id, []),
+            key=lambda p: p["page_number"],
+        )
+
     def upsert_pages(
         self,
         document_id: str,
@@ -112,15 +118,47 @@ class InMemorySupabaseService:
         self.ocr_texts[document_id] = saved
         return saved
 
+    def replace_detections(
+        self,
+        document_id: str,
+        records: List[Dict[str, Any]],
+    ) -> List[Dict[str, Any]]:
+        if not hasattr(self, "detections"):
+            self.detections: Dict[str, List[Dict[str, Any]]] = {}
+        saved = [{"id": f"det-{idx}", **r} for idx, r in enumerate(records, start=1)]
+        self.detections[document_id] = saved
+        return saved
+
+    def replace_associations(
+        self,
+        document_id: str,
+        records: List[Dict[str, Any]],
+    ) -> List[Dict[str, Any]]:
+        if not hasattr(self, "associations"):
+            self.associations: Dict[str, List[Dict[str, Any]]] = {}
+        saved = [{"id": f"assoc-{idx}", **r} for idx, r in enumerate(records, start=1)]
+        self.associations[document_id] = saved
+        return saved
+
     def get_extraction(self, document_id: str) -> Dict[str, List[Dict[str, Any]]]:
         return {
-            "detections": [],
+            "detections": getattr(self, "detections", {}).get(document_id, []),
             "ocr_texts": getattr(self, "ocr_texts", {}).get(document_id, []),
-            "associations": [],
+            "associations": getattr(self, "associations", {}).get(document_id, []),
         }
 
     def get_messages(self, document_id: str) -> List[Dict[str, Any]]:
-        return []
+        return list(getattr(self, "messages", {}).get(document_id, []))
+
+    def create_chat_message(self, record: Dict[str, Any]) -> Dict[str, Any]:
+        if not hasattr(self, "messages"):
+            self.messages: Dict[str, List[Dict[str, Any]]] = {}
+        row = {
+            **record,
+            "created_at": datetime.now(timezone.utc).isoformat(),
+        }
+        self.messages.setdefault(record["document_id"], []).append(row)
+        return row
 
 
 def _build_test_client():
@@ -136,7 +174,7 @@ def test_health_endpoint():
     assert res.status_code == 200
     body = res.json()
     assert body["status"] == "ok"
-    assert body["phase"] == 3
+    assert body["phase"] == 6
 
 
 def test_upload_valid_png_and_check_status_and_list():

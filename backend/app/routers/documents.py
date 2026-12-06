@@ -222,6 +222,31 @@ async def list_documents(
 
 
 @router.get(
+    "/{document_id}",
+    response_model=DocumentResponse,
+    summary="Get a single document's metadata and status",
+)
+async def get_document_detail(
+    document_id: UUID,
+    storage: SupabaseService = Depends(get_supabase_service),
+) -> DocumentResponse:
+    """Return metadata and current processing status for a single document."""
+    try:
+        row = await run_in_threadpool(storage.get_document, str(document_id))
+    except (SupabaseNotConfiguredError, StorageServiceError) as exc:
+        raise _handle_storage_error(exc) from exc
+
+    if not row:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Document {document_id} not found.",
+        )
+
+    signed_url = await run_in_threadpool(storage.create_signed_url, row["storage_path"])
+    return _to_document_response(row, original_file_url=signed_url)
+
+
+@router.get(
     "/{document_id}/status",
     response_model=DocumentStatusResponse,
     summary="Get processing status for a document",

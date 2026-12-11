@@ -29,6 +29,7 @@ def test_resolve_weights_source_custom_and_fallback(tmp_path):
     assert name == "best.pt"
     assert used_fallback is False
 
+    # Missing custom weights falls back cleanly when fallback is configured
     missing = tmp_path / "missing_best.pt"
     src2, name2, used_fallback2 = detector._resolve_weights_source(
         str(missing),
@@ -38,6 +39,7 @@ def test_resolve_weights_source_custom_and_fallback(tmp_path):
     assert name2 == "yolov8n.pt"
     assert used_fallback2 is True
 
+    # Bare model identifier stays direct
     src3, name3, used_fallback3 = detector._resolve_weights_source("yolo11n.pt")
     assert src3 == "yolo11n.pt"
     assert name3 == "yolo11n.pt"

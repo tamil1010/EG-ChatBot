@@ -25,10 +25,11 @@ def process_uploaded_document(
 ) -> None:
     """
     Run background processing for an uploaded drawing:
-      - PDF-to-image conversion (PyMuPDF) & OpenCV preprocessing
-      - YOLO component detection (pluggable weights)
-      - PaddleOCR text extraction
-      - Bounding-box label association & PostgreSQL storage
+      Phase 2: PDF-to-image conversion (PyMuPDF) & OpenCV preprocessing
+      Phase 4: YOLO component detection (pluggable weights)
+      Phase 3: PaddleOCR text extraction
+      Phase 4: Bounding-box label association & PostgreSQL storage
+      (Phase 5 adds RAG + VLM question answering.)
     """
     cfg = settings or get_settings()
     logger.info("Background processing started for document %s", document_id)
@@ -41,7 +42,7 @@ def process_uploaded_document(
             file_type = doc["file_type"]
             file_bytes = storage_service.download_original_file(doc["storage_path"])
 
-        # Step 1: Convert PDF pages or normalize image
+        # Step 1 (Phase 2): Convert PDF pages or normalize image
         storage_service.update_document(
             document_id,
             {
@@ -62,7 +63,7 @@ def process_uploaded_document(
             dpi=200,
         )
 
-        # Step 2: OpenCV preprocessing per page
+        # Step 2 (Phase 2): OpenCV preprocessing per page
         storage_service.update_document(
             document_id,
             {
@@ -103,7 +104,7 @@ def process_uploaded_document(
             {"page_count": len(saved_pages)},
         )
 
-        # Step 3: Pluggable YOLO component detection per page
+        # Step 3 (Phase 4): Pluggable YOLO component detection per page
         storage_service.update_document(
             document_id,
             {
@@ -130,6 +131,7 @@ def process_uploaded_document(
                     int(saved_page["height"]),
                 )
 
+            # Run YOLO on the normalized raw RGB page image (matches Colab training)
             det_input = saved_page.get("raw_image_path") or saved_page["preprocessed_image_path"]
             detected = detector.detect(
                 image_path=det_input,
@@ -154,7 +156,7 @@ def process_uploaded_document(
 
         saved_detections = storage_service.replace_detections(document_id, detection_records)
 
-        # Step 4: PaddleOCR text extraction per page
+        # Step 4 (Phase 3): PaddleOCR text extraction per page
         storage_service.update_document(
             document_id,
             {
@@ -196,7 +198,7 @@ def process_uploaded_document(
 
         saved_ocr_texts = storage_service.replace_ocr_texts(document_id, ocr_records)
 
-        # Step 5: Link each detected component to its nearest OCR label
+        # Step 5 (Phase 4): Link each detected component to its nearest OCR label
         storage_service.update_document(
             document_id,
             {

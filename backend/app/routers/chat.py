@@ -105,6 +105,7 @@ async def ask_drawing_question(
     except VlmServiceError as exc:
         raise HTTPException(status_code=status.HTTP_502_BAD_GATEWAY, detail=str(exc)) from exc
 
+    # Persist both user prompt and assistant grounded answer to PostgreSQL
     try:
         await run_in_threadpool(
             storage.create_chat_message,

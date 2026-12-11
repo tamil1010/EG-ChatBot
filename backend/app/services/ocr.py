@@ -20,7 +20,7 @@ def _get_ocr_engine(lang: str = "en", use_angle_cls: bool = True) -> Any:
             return _ocr_instances[key]
 
         try:
-            # Disable oneDNN/MKLDNN on Windows CPU to prevent Paddle 3.x PIR crashes
+            # Disable oneDNN/MKLDNN by default on Windows CPU to prevent Paddle 3.x PIR crashes
             os.environ.setdefault("FLAGS_use_mkldnn", "0")
             from paddleocr import PaddleOCR
         except ImportError as exc:
@@ -32,6 +32,7 @@ def _get_ocr_engine(lang: str = "en", use_angle_cls: bool = True) -> Any:
         params = sig.parameters
 
         if "use_textline_orientation" in params:
+            # PaddleOCR 3.x (PaddleX-backed); keep higher det limit for wide CAD drawings
             engine = PaddleOCR(
                 lang=lang,
                 use_doc_orientation_classify=False,
@@ -42,6 +43,7 @@ def _get_ocr_engine(lang: str = "en", use_angle_cls: bool = True) -> Any:
                 enable_mkldnn=False,
             )
         else:
+            # PaddleOCR 2.x
             kwargs: Dict[str, Any] = {
                 "use_angle_cls": use_angle_cls,
                 "lang": lang,
@@ -140,12 +142,14 @@ def _parse_paddle_output(raw_result: Any) -> List[Dict[str, Any]]:
         if item is None:
             continue
 
+        # PaddleOCR 3.x dict-like / OCRResult format
         if isinstance(item, dict) or (
             hasattr(item, "get") and not isinstance(item, list)
         ):
             _extract_from_mapping(item, parsed)
             continue
 
+        # PaddleOCR 2.x format: list of [polygon, (text, confidence)]
         if isinstance(item, list):
             for line in item:
                 if not line or len(line) < 2:

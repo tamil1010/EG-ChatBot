@@ -23,6 +23,7 @@ def _tokenize(text: str) -> Set[str]:
     for tok in raw_tokens:
         if len(tok) >= 2 and tok not in _STOPWORDS:
             tokens.add(tok)
+            # Also index split parts of tag IDs like "P-101" -> "p", "101"
             for part in re.split(r"[-_./]", tok):
                 if len(part) >= 2 and part not in _STOPWORDS:
                     tokens.add(part)
@@ -72,9 +73,11 @@ def retrieve_drawing_context(
     query_tokens = _tokenize(question)
     query_lower = question.lower()
 
+    # Map detections and OCR items by ID for association joins
     det_by_id = {str(d["id"]): d for d in detections}
     ocr_by_id = {str(o["id"]): o for o in ocr_texts}
 
+    # Score each page to pick the best target page image when page_number isn't forced
     page_scores: Dict[int, float] = {int(p["page_number"]): 0.0 for p in pages}
 
     for det in detections:
@@ -104,6 +107,7 @@ def retrieve_drawing_context(
 
     target_page_num = int(target_page["page_number"])
 
+    # Rank detections (prioritize target page + lexical match + confidence)
     def _rank_det(d: Dict[str, Any]) -> tuple:
         pno = int(d.get("page_number", 1))
         same_page = 1 if pno == target_page_num else 0
@@ -119,6 +123,7 @@ def retrieve_drawing_context(
     ranked_detections = sorted(detections, key=_rank_det, reverse=True)[:max_items_per_type]
     ranked_ocr_texts = sorted(ocr_texts, key=_rank_ocr, reverse=True)[:max_items_per_type]
 
+    # Build deterministic reference table for citation resolution
     evidence_catalog: Dict[str, Dict[str, Any]] = {}
     detection_lines: List[str] = []
     ocr_lines: List[str] = []
@@ -185,6 +190,7 @@ def retrieve_drawing_context(
         det_ref = det_ref_by_id.get(det_id, det_id)
         ocr_ref = ocr_ref_by_id.get(ocr_id, ocr_id)
         assoc_ref = f"ASSOC-{idx}"
+        # Association cites its underlying detection + OCR bbox when referenced
         evidence_catalog[assoc_ref] = {
             "kind": "association",
             "id": str(assoc["id"]),

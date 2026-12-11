@@ -173,7 +173,7 @@ def test_vlm_requires_api_key_and_resolves_evidence(tmp_path, monkeypatch):
     assert result["answer"] == "The pump ID is P-101 (ASSOC-1)."
     assert result["is_uncertain"] is False
     assert len(result["evidence"]) >= 1
-    assert len(result["highlight_boxes"]) == 2
+    assert len(result["highlight_boxes"]) == 2  # linked DET + OCR bounding boxes
 
 
 def test_vlm_marks_uncertain_when_missing(tmp_path, monkeypatch):
@@ -183,7 +183,7 @@ def test_vlm_marks_uncertain_when_missing(tmp_path, monkeypatch):
         question="What is the serial number of the boiler?",
         storage_service=storage,
     )
-    configured = Settings(VLM_PROVIDER="gemini", VLM_API_KEY="gem-key-123", VLM_MODEL="gemini-3.5-flash-lite")
+    configured = Settings(VLM_PROVIDER="gemini", VLM_API_KEY="gem-key-123", VLM_MODEL="gemini-2.5-flash")
     monkeypatch.setattr(
         vlm,
         "_call_gemini",

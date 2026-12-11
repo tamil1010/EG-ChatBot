@@ -146,6 +146,7 @@ def _resolve_citations(
                 if lref in evidence_catalog:
                     expanded_ids.append(lref)
 
+    # Fallback: scan answer text for explicit [DET-1] / OCR-1 references if JSON omitted them
     if not expanded_ids:
         for ref_id in evidence_catalog:
             if ref_id in fallback_answer.upper():

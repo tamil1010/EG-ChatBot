@@ -49,6 +49,9 @@ def associate_detections_with_ocr(
     """
     Link each detected component to its nearest OCR label on the same page
     using edge-to-edge bounding-box distance (with center distance tie-breaking).
+
+    Expects persisted `detections` and `ocr_texts` dicts containing `id` and `page_number`.
+    Returns association records ready for PostgreSQL insertion.
     """
     if not detections or not ocr_texts:
         return []

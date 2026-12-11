@@ -43,6 +43,7 @@ def _resolve_weights_source(
     if candidate.is_file():
         return str(candidate), candidate.name, False
 
+    # Bare model identifier such as 'yolov8n.pt' (Ultralytics auto-downloads/caches it)
     if len(candidate.parts) == 1 and candidate.suffix in (".pt", ".onnx"):
         return weights_path, candidate.name, False
 

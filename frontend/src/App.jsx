@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { FileText, FolderOpen, MessageSquareText } from "lucide-react";
-import { health, listDocuments } from "./api/client";
+import { getHealth, listDocuments } from "./api/client";
 import ChatPanel from "./components/ChatPanel";
 import DrawingViewer from "./components/DrawingViewer";
 import Sidebar from "./components/Sidebar";
@@ -36,7 +36,7 @@ export default function App() {
       controller?.abort();
       controller = new AbortController();
       try {
-        const res = await health({ signal: controller.signal });
+        const res = await getHealth({ signal: controller.signal });
         if (!cancelled) {
           setHealthState(res?.status === "ok" ? res : { status: "error" });
         }

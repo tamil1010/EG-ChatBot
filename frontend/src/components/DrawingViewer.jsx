@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Maximize2, RotateCcw, ZoomIn, ZoomOut } from "lucide-react";
-import { getExtraction, getPage } from "../api/client";
+import { getDocumentExtraction, getDocumentPage } from "../api/client";
 import { useZoomPan } from "../hooks/useZoomPan";
 import EmptyState from "./EmptyState";
 import ErrorAlert from "./ErrorAlert";
@@ -60,7 +60,7 @@ export default function DrawingViewer({
     let cancelled = false;
     setLoadingPage(true);
 
-    getPage(document.id, currentPage, { signal: controller.signal })
+    getDocumentPage(document.id, currentPage, { signal: controller.signal })
       .then((info) => {
         if (!cancelled) {
           setPageInfo(info);
@@ -93,7 +93,7 @@ export default function DrawingViewer({
     }
     setLoadingExtraction(true);
     setExtractionError("");
-    getExtraction(document.id, { signal })
+    getDocumentExtraction(document.id, { signal })
       .then((data) => {
         setExtraction(data);
       })

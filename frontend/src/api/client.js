@@ -16,8 +16,8 @@ function parseErrorMessage(rawText, fallback) {
   return fallback;
 }
 
-export async function getHealth() {
-  const response = await fetch(`${API_BASE_URL}/api/health`);
+export async function getHealth({ signal } = {}) {
+  const response = await fetch(`${API_BASE_URL}/api/health`, { signal });
   if (!response.ok) {
     throw new Error("Backend health check failed");
   }
@@ -69,8 +69,11 @@ export function uploadDocument(file, onProgress) {
   });
 }
 
-export async function getDocumentStatus(documentId) {
-  const response = await fetch(`${API_BASE_URL}/api/documents/${documentId}/status`);
+export async function getDocumentStatus(documentId, { signal } = {}) {
+  const response = await fetch(
+    `${API_BASE_URL}/api/documents/${documentId}/status`,
+    { signal }
+  );
   const text = await response.text();
   if (!response.ok) {
     throw new Error(parseErrorMessage(text, "Failed to fetch document status."));
@@ -78,8 +81,8 @@ export async function getDocumentStatus(documentId) {
   return JSON.parse(text);
 }
 
-export async function listDocuments() {
-  const response = await fetch(`${API_BASE_URL}/api/documents`);
+export async function listDocuments({ signal } = {}) {
+  const response = await fetch(`${API_BASE_URL}/api/documents`, { signal });
   const text = await response.text();
   if (!response.ok) {
     throw new Error(parseErrorMessage(text, "Failed to load documents."));
@@ -87,9 +90,10 @@ export async function listDocuments() {
   return JSON.parse(text);
 }
 
-export async function getDocumentPage(documentId, pageNumber) {
+export async function getDocumentPage(documentId, pageNumber, { signal } = {}) {
   const response = await fetch(
-    `${API_BASE_URL}/api/documents/${documentId}/pages/${pageNumber}`
+    `${API_BASE_URL}/api/documents/${documentId}/pages/${pageNumber}`,
+    { signal }
   );
   const text = await response.text();
   if (!response.ok) {
@@ -104,9 +108,10 @@ export function getPageImageUrl(documentId, pageNumber, variant = "raw") {
   )}`;
 }
 
-export async function getDocumentExtraction(documentId) {
+export async function getDocumentExtraction(documentId, { signal } = {}) {
   const response = await fetch(
-    `${API_BASE_URL}/api/documents/${documentId}/extraction`
+    `${API_BASE_URL}/api/documents/${documentId}/extraction`,
+    { signal }
   );
   const text = await response.text();
   if (!response.ok) {
@@ -127,9 +132,10 @@ export async function reprocessDocument(documentId) {
   return JSON.parse(text);
 }
 
-export async function getDocumentMessages(documentId) {
+export async function getDocumentMessages(documentId, { signal } = {}) {
   const response = await fetch(
-    `${API_BASE_URL}/api/documents/${documentId}/messages`
+    `${API_BASE_URL}/api/documents/${documentId}/messages`,
+    { signal }
   );
   const text = await response.text();
   if (!response.ok) {
@@ -138,7 +144,12 @@ export async function getDocumentMessages(documentId) {
   return JSON.parse(text);
 }
 
-export async function sendChatQuestion(documentId, question, pageNumber = null) {
+export async function sendChatQuestion(
+  documentId,
+  question,
+  pageNumber = null,
+  { signal } = {}
+) {
   const body = { document_id: documentId, question };
   if (pageNumber !== null) {
     body.page_number = pageNumber;
@@ -147,10 +158,13 @@ export async function sendChatQuestion(documentId, question, pageNumber = null) 
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
+    signal,
   });
   const text = await response.text();
   if (!response.ok) {
-    throw new Error(parseErrorMessage(text, "Failed to get an answer."));
+    const error = new Error(parseErrorMessage(text, "Failed to get an answer."));
+    error.status = response.status;
+    throw error;
   }
   return JSON.parse(text);
 }

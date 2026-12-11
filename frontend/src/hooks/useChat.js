@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { getMessages, sendQuestion } from "../api/client";
+import { getDocumentMessages, sendChatQuestion } from "../api/client";
 
 const NOT_IMPLEMENTED_MESSAGE =
   "Question answering is still being built. Your drawing has been processed and is ready.";
@@ -33,7 +33,7 @@ export function useChat(documentId, onAnswerHighlights) {
     let cancelled = false;
     setLoadingHistory(true);
 
-    getMessages(documentId, { signal: controller.signal })
+    getDocumentMessages(documentId, { signal: controller.signal })
       .then((res) => {
         if (!cancelled) {
           setMessages(res?.messages || []);
@@ -91,8 +91,10 @@ export function useChat(documentId, onAnswerHighlights) {
       setMessages((prev) => [...prev, optimisticUser]);
 
       try {
-        const res = await sendQuestion(
-          { document_id: documentId, question, page_number: pageNumber },
+        const res = await sendChatQuestion(
+          documentId,
+          question,
+          pageNumber,
           { signal: controller.signal }
         );
 

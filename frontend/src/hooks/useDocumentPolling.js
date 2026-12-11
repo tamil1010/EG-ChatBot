@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { getStatus } from "../api/client";
+import { getDocumentStatus } from "../api/client";
 
 const TERMINAL_STATUSES = new Set(["ready", "failed"]);
 
@@ -23,7 +23,7 @@ export function useDocumentPolling(documentId, currentStatus, onStatusUpdate) {
       activeController = new AbortController();
 
       try {
-        const statusData = await getStatus(documentId, {
+        const statusData = await getDocumentStatus(documentId, {
           signal: activeController.signal,
         });
         if (!cancelled && statusData) {
